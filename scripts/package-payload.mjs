@@ -70,7 +70,16 @@ try {
  * 附件上传继续 `ATTACHMENT_WRITE_FAILED`。
  */
 const SHIM_SRC = join(ROOT, 'payload');
-const PAYLOAD_RESOURCE_ENTRIES = ['bootstrap.js', 'host.js', 'selfcheck.js', 'lib', 'shims', 'jitless'];
+const PAYLOAD_RESOURCE_ENTRIES = [
+  'bootstrap.js',
+  'host.js',
+  'selfcheck.js',
+  'capture-entry.js',
+  'capture-entry.patch.yml',
+  'lib',
+  'shims',
+  'jitless',
+];
 let payloadResourceChanges = 0;
 function syncPayloadResources() {
   for (const name of PAYLOAD_RESOURCE_ENTRIES) {

@@ -119,6 +119,8 @@ function materializeLinks(dir, depth = 0, touched = []) {
     return touched;
   }
   for (const entry of entries) {
+    // 本地口径：.bin 垫片在设备上不可执行且搬运后易成坏链接，整体跳过；
+    // 其余链接物化为真实文件/目录，坏链接直接删除（避免 assertNoLinks 失败）。
     if (entry.name === '.bin' || entry.name === '.pnpm') continue;
     const full = join(dir, entry.name);
     if (entry.isSymbolicLink()) {
@@ -129,7 +131,14 @@ function materializeLinks(dir, depth = 0, touched = []) {
         else copyFileSync(target, full);
         touched.push(full);
       } catch (error) {
-        log(`物化链接失败 ${full}：${error.message}`);
+        // 目标不存在的坏链接（跨目录搬运后的 .bin 垫片即此类）：设备端无法使用，
+        // 直接删除；留下会让 assertNoLinks 失败。
+        try {
+          rmSync(full, { force: true });
+          log(`坏链接已删除 ${full}：${error.message}`);
+        } catch (rmError) {
+          log(`物化链接失败 ${full}：${rmError.message}`);
+        }
       }
     }
     if (entry.isDirectory()) {
@@ -397,7 +406,7 @@ function collectGitRuntime(stage) {
 const PNPM_VERSION = '10.34.6';
 
 // ── 201-dsh-market：内置插件市场 ────────────────────────────────────────────────────
-const DSH_MARKET_VERSION = '1.88.3';
+const DSH_MARKET_VERSION = '1.88.11';
 const MARKET_ROOT = resolve(ROOT, '../dsh-market');
 
 /** 删掉 pnpm 引擎里非目标平台的产物（copy 导入法不会加载它们），只控体积。 */
@@ -843,7 +852,7 @@ function assertNoLinks(stage) {
 /** 待装配的输入是否成立；不成立时给出下一步命令。 */
 function assertDeployInputs() {
   if (!existsSync(resolve(DSH_ROOT, 'package.json'))) {
-    fail(2, `上游未找到：${DSH_ROOT}`, 'git clone --branch dsh-v0.3.0-rc.2 https://github.com/deepseek-ai/deepseek-harness.git ../deepseek-harness');
+    fail(2, `上游未找到：${DSH_ROOT}`, 'git clone --branch dsh-v0.3.0-rc.5 https://github.com/deepseek-ai/deepseek-harness.git ../deepseek-harness');
   }
   const cliBin = resolve(DSH_ROOT, 'apps/cli/lib/bin.js');
   const sampleLib = resolve(DSH_ROOT, 'packages/core/agent/lib/index.js');
@@ -1015,6 +1024,12 @@ function overlay(stage) {
 
 function assertStage(stage) {
   const checks = [];
+  // 链接终扫（第二轮物化）：workspace 包补全与 pnpm 安装会引入「晚于」首轮物化
+  // 的链接（嵌套 node_modules 子包、.bin 垫片）。Linux 下 pnpm deploy 产真实 symlink，
+  // Windows 下为 Junction——首轮 materializeLinks 在这些链接存在之前已跑过，必须再扫
+  // 一轮才能过 assertNoLinks（幂等：真实文件目录不受影响）。
+  const touched = materializeLinks(stage, 0, []);
+  if (touched.length > 0) log(`链接终扫物化 ${touched.length} 处`);
   const dshManifest = resolve(stage, 'node_modules/@deepseek-ai/dsh/package.json');
   checks.push(['@deepseek-ai/dsh 存在', existsSync(dshManifest)]);
   checks.push([

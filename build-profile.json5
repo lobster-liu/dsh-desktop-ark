@@ -1,7 +1,10 @@
 {
   "app": {
-    // 签名材料不入库：由 hvigorfile.ts 从 signing.<mode>.local.json 或环境变量注入；
-    // 都没有时产出未签名包（编译验证不依赖密钥）。
+    // 签名材料不入库（零入库纪律）：signingConfigs 必须为 []。
+    // 签名材料来源优先级（hvigorfile.ts）：① CERTPATH/STORE_FILE/... 环境变量
+    // ② signing.<SIGN_MODE>.local.json（gitignored）；两者都无 ⇒ 产出未签名包。
+    // 本地调试：在 DevEco「自动生成签名」或填写 signing.debug.local.json 后，
+    // hvigorfile 会以仅内存方式注入，绝不写回本文件。
     "signingConfigs": [],
     "products": [
       {
@@ -22,8 +25,12 @@
       }
     ],
     "buildModeSet": [
-      { "name": "debug" },
-      { "name": "release" }
+      {
+        "name": "debug"
+      },
+      {
+        "name": "release"
+      }
     ]
   },
   "modules": [
@@ -33,7 +40,9 @@
       "targets": [
         {
           "name": "default",
-          "applyToProducts": ["default"]
+          "applyToProducts": [
+            "default"
+          ]
         }
       ]
     }
