@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/release-0.3.0-4D6BFE" alt="版本">
-  <img src="https://img.shields.io/badge/dsh-dsh--v0.3.0--rc.2-7C5CFF" alt="dsh 版本">
+  <img src="https://img.shields.io/badge/dsh-dsh--v0.3.0--rc.5-7C5CFF" alt="dsh 版本">
   <img src="https://img.shields.io/badge/HarmonyOS-API%2024%2B-0A59F7" alt="HarmonyOS API 24+">
   <img src="https://img.shields.io/badge/Node-v26.13.0-5FA04E" alt="Node 26.13.0">
   <img src="https://img.shields.io/badge/license-MIT-2EA44F" alt="MIT">
@@ -31,10 +31,10 @@
 | 渲染 | 系统 **ArkWeb** —— 不随包带内核 | Electron 37 内置 Chromium |
 | Node.js | 应用进程内 `libnode.so`（v26.13.0） | Electron 运行时内置（Node 22.17） |
 | 运行时管线 | [`@fellow99/node-bridge`](https://ohpm.openharmony.cn/#/cn/detail/@fellow99%2Fnode-bridge) + [`@fellow99/node-runtime`](https://ohpm.openharmony.cn/#/cn/detail/@fellow99%2Fnode-runtime)（ohpm 中心仓包） | [`harmonypc-electron`](../harmonypc-electron) |
-| 上游 dsh 补丁 | **0** —— profile + bundle 层 + 已审计垫片 | 13 个源码补丁 |
+| 上游 dsh 补丁 | **0** —— profile + bundle 层 + 已审计垫片 | 10 个源码补丁 |
 | 安装要求 | 无（默认无 JIT） | 需 JIT 受限权限（ACL） |
 | 包体 | 约 88 MB | Electron 体量（数百 MB） |
-| 成熟度 | 0.3.0 —— 已在 HarmonyOS 6.1.0.135 / API 24（2in1）真机验证启动、插件市场与插件更新，并在 HUAWEI Pura X Max（HOP-AL10，HarmonyOS 7.0.0.130 / API 26）验证启动与 Web UI 首页；0.2.2 已在 API 24（2in1）与 API 26（手机）验证 | 0.2.2 —— 已构建并签名（真机复验待做；0.2.0 基线） |
+| 成熟度 | 0.3.0 —— 已合并 rc.5 基线并构建（真机回归待做）；0.3.0 rc.2 已在 HarmonyOS 6.1.0.135 / API 24（2in1）真机验证启动、插件市场与插件更新，并在 HUAWEI Pura X Max（HOP-AL10，HarmonyOS 7.0.0.130 / API 26）验证启动与 Web UI 首页；0.2.2 已在 API 24（2in1）与 API 26（手机）验证 | 0.3.0 —— 已构建并签名（真机复验待做；0.2.0 基线） |
 
 两者不互相替代：Electron 版用自带 Chromium 与 JIT 换来最接近桌面的保真度；本版用较小的包体与免权限安装换来"平台差异由垫片层兜住"。
 
@@ -78,7 +78,7 @@
 
 ## 状态
 
-`0.3.0`（`versionCode` 300）—— 已在 HarmonyOS 6.1.0.135 / API 24（2in1）真机验证（`dsh-v0.3.0-rc.2` / Node 26.13.0）：启动、Web UI 首页、侧栏、插件市场（`dsh-market` 1.88.3）及市场内更新插件（`dsh-better-sidebar` 0.35.1）。在 **HUAWEI Pura X Max（`HOP-AL10`，HarmonyOS 7.0.0.130 / API 26，`deviceType=phone`）** 上，0.3.0 另通过无线 HDC 验证了启动、载荷 `ready` 与 Web UI 首页；该次未重跑下文的手机全量回归。`0.2.2` 已在两种形态真机验证：`0.2.1` 在 HarmonyOS 6.1.0.135 / API 24（2in1），`0.2.2` 在同一手机上（HarmonyOS 7.0.0.111 / API 26）。手机上已验证：零 ACL 装机、载荷自解包并 `ready`、垫片全部安装、`node:sqlite`/FTS5 可用、文本与图片对话、沙箱工作区 + 「从文件导入」、**用系统目录选择器挂只读工作区**、账号登录（经登录桥接交给系统浏览器）、市场里装卸插件，以及**升级后已装插件仍然保留**（见 [`docs/pnpm+dsh-market.md`](docs/pnpm+dsh-market.md) §3.7）。已知缺口与修复点见上面的能力清单。
+`0.3.0`（`versionCode` 300）—— 已合并上游 `dsh-v0.3.0-rc.5` 基线（Node 26.13.0），**真机回归待做**。此前 0.3.0（`dsh-v0.3.0-rc.2`）已在 HarmonyOS 6.1.0.135 / API 24（2in1）真机验证：启动、Web UI 首页、侧栏、插件市场（`dsh-market` 1.88.3）及市场内更新插件（`dsh-better-sidebar` 0.35.1）。在 **HUAWEI Pura X Max（`HOP-AL10`，HarmonyOS 7.0.0.130 / API 26，`deviceType=phone`）** 上，该 0.3.0 版本另通过无线 HDC 验证了启动、载荷 `ready` 与 Web UI 首页；该次未重跑下文的手机全量回归。`0.2.2` 已在两种形态真机验证：`0.2.1` 在 HarmonyOS 6.1.0.135 / API 24（2in1），`0.2.2` 在同一手机上（HarmonyOS 7.0.0.111 / API 26）。手机上已验证：零 ACL 装机、载荷自解包并 `ready`、垫片全部安装、`node:sqlite`/FTS5 可用、文本与图片对话、沙箱工作区 + 「从文件导入」、**用系统目录选择器挂只读工作区**、账号登录（经登录桥接交给系统浏览器）、市场里装卸插件，以及**升级后已装插件仍然保留**（见 [`docs/pnpm+dsh-market.md`](docs/pnpm+dsh-market.md) §3.7）。已知缺口与修复点见上面的能力清单。
 
 ## 构建
 
@@ -112,7 +112,7 @@ Error Message: Invalid CEN header (invalid zip64 extra data field size)
 
 | 文档 | 回答什么 |
 |---|---|
-| [能力清单 0.2.2](docs/鸿蒙环境能力清单-0.2.1.md) | 能做什么、不能做什么，与 Electron 版如何对标 |
+| [能力清单](docs/鸿蒙环境能力清单-0.2.1.md) | 能做什么、不能做什么，与 Electron 版如何对标 |
 | [工程规划](docs/000-工程规划.md) | 为什么是这个架构、否决了什么、垫片白名单 |
 | [真机调试记录](docs/010-真机调试记录.md) | 真机上踩了什么坑、怎么定位的 |
 | [手机形态实测记录](docs/020-手机形态实测记录.md) | 在手机上跑这一版：`--jitless` 自检、登录、只读文件夹工作区、实测数字 |

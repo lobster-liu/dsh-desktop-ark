@@ -2,6 +2,7 @@ import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
 import { display } from '@kit.ArkUI';
 import { BusinessError, emitter } from '@kit.BasicServicesKit';
 import { webview } from '@kit.ArkWeb';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import BuildProfile from 'BuildProfile';
 import { Constants } from '../common/Constants';
@@ -149,6 +150,13 @@ interface ComposerText {
  *
  * 页面来源是本。HTTP（`http://127.0.0.1:<port>/`），不是 `file://`、也不是 `data:`。
  */
+/** ready.json 的读取视图（容忍未知字段）。 */
+interface ReadyView {
+  url?: string
+  origin?: string
+  phase?: string
+}
+
 @Entry
 @Component
 struct Index {
@@ -161,6 +169,9 @@ struct Index {
   // 页面加载尝试次数：加载失败会带着这个计数重试（最多 10 次），用于扛住
   // 「Host 刚 ready、监听还没接上连接」的窗口期。
   private loadAttempts: number = 0;
+  // 主文档加载失败（ERR_CONNECTION_REFUSED：解包竞态下页面读到旧 ready.json 死端口）时的
+  // 有界重读次数：每次重读都会重新解析 ready.json + 探活 + 用新端口重载。
+  private loadRetries: number = 0;
 
   @State phase: string = LaunchPhase.IDLE;
   @State statusText: string = '正在启动…';
@@ -552,6 +563,53 @@ struct Index {
         this.showOverlay = true;
       }
     });
+  }
+
+  /**
+   * 主文档连接被拒后延时重读：payload 解包（新 sha12，~45s）期间页面读到的
+   * ready.json 是旧端口；等 8s 让 runtime 写新 ready.json，直接文件读取 + 探活 +
+   * 新端口重载（自包含，不经 runtime.launch 的二次调用语义）。
+   */
+  private retryLoadAfterDelay(): void {
+    this.loadRetries += 1;
+    this.showOverlay = true;
+    this.statusText = '正在启动…';
+    this.detail = `端口未就绪，重试 ${this.loadRetries}/3…（等待服务解包）`;
+    setTimeout(() => {
+      try {
+        const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+        const path: string = Constants.readyPath(context);
+        const text: string = fs.readTextSync(path);
+        const ready = JSON.parse(text) as ReadyView;
+        if (ready.phase === 'ready' && ready.url !== undefined && ready.url !== '') {
+          const liveUrl: string = ready.url;
+          Probe.waitFor(ready.origin ?? ready.url, 3, 2000).then((reachable: boolean): void => {
+            if (reachable && this.loadRetries <= 3) {
+              this.loadRetries = 0;
+              this.pendingUrl = liveUrl;
+              this.showOverlay = false;
+              this.loadPending();
+            } else if (this.loadRetries < 3) {
+              this.retryLoadAfterDelay();
+            } else {
+              this.detail = `页面加载失败：连接被拒（已重试 3 次）`;
+            }
+          });
+        } else if (this.loadRetries < 3) {
+          this.retryLoadAfterDelay();
+        } else {
+          this.detail = `服务未就绪（phase=${ready.phase ?? 'unknown'}）`;
+          this.showOverlay = true;
+        }
+      } catch (error) {
+        if (this.loadRetries < 3) {
+          this.retryLoadAfterDelay();
+        } else {
+          this.detail = `重读失败：${error instanceof Error ? error.message : String(error)}`;
+          this.showOverlay = true;
+        }
+      }
+    }, 8000);
   }
 
   private openExternal(url: string): void {
@@ -2073,6 +2131,11 @@ struct Index {
             }, 400);
             return;
           }
+          // 主文档连接被拒（解包竞态读旧端口 / 偶发瞬时拒绝）：本地重试耗尽后延时自包含重读。
+          if (!this.remoteMode && info.includes('ERR_CONNECTION_REFUSED') && this.loadRetries < 3) {
+            this.retryLoadAfterDelay();
+            return;
+          }
           this.detail = `页面加载失败：${info}`;
           this.showOverlay = true;
         })
@@ -2107,6 +2170,8 @@ struct Index {
             this.loadPending();
             return;
           }
+          // 页面加载成功：重置失败重试计数（后续偶发失败仍可重试）。
+          this.loadRetries = 0;
           if (this.remoteMode) {
             this.phase = LaunchPhase.READY;
             this.statusText = '已连接远程 DSH';

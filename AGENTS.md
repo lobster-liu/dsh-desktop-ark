@@ -10,7 +10,7 @@
 
 **DSH Desktop · HarmonyOS Edition** — 在鸿蒙 2in1 / 平板（API 24）上用**系统 ArkWeb** 渲染官方未改动的 dsh Web UI，dsh Host 跑在**进程内真实 Node.js 运行时**（libnode v26.13.0）。**无 Electron、无捆绑 Chromium、无 ArkUI 重写。**
 
-- **版本**：0.3.0（`versionCode` 300）｜ 上游基线 `dsh-v0.3.0-rc.2` ｜ Node **v26.13.0**（上游 `engines` 要求 ≥26.13.1，运行时升级待验证）｜ 无 JIT（`compat` 默认，侧载无需受限权限）
+- **版本**：0.3.0（`versionCode` 300）｜ 上游基线 `dsh-v0.3.0-rc.5` ｜ Node **v26.13.0**（上游 `engines` 要求 ≥26.13.1，运行时升级待验证）｜ 无 JIT（`compat` 默认，侧载无需受限权限）
 - **运行时来源**：ohpm 中央仓 `@fellow99/node-bridge`（ArkTS 组件库，NAPI bootstrap + dlopen + node::Start）+ `@fellow99/node-runtime@26.13.0`（`libnode.so`，SHA-256 锁定 by `runtime.lock.json`）
 - **适配原则**：上游**零补丁** —— `ohos` profile + 一个 bundle 层 + seam 插件 + 六个经审计垫片
 
@@ -20,7 +20,7 @@
 | 渲染 | 系统 ArkWeb（无捆绑） | Electron 37 内置 Chromium |
 | Node | 进程内 `libnode.so` v26.13.0 | Electron 运行时内（Node 22.17） |
 | 运行时插件 | `@fellow99/node-bridge` + `@fellow99/node-runtime`（ohpm） | `../harmonypc-electron` |
-| 上游补丁 | **0** | 13 处源码补丁 |
+| 上游补丁 | **0** | 10 处源码补丁 |
 | 安装要求 | 无（默认 JIT-free） | JIT 受限权限（ACL） |
 
 ### 仓库结构
@@ -98,6 +98,24 @@
 - 遵循工作区 `specs-based-devflow` 完整生命周期；规格化走 speckit 技能链；调试用 `systematic-debugging`；审查用 `requesting-code-review` / `receiving-code-review`。
 - **构建**：`node scripts/assemble-payload.mjs --deploy --apply` → `bash scripts/build-hap.sh` → `hdc app install -r entry/build/default/outputs/default/entry-default-signed.hap`。
 - 每项能力须对照 `docs/鸿蒙环境能力清单-0.2.1.md` 诚实标注状态（✅ / ⚠️ / ❌），**不伪造能力**。
+
+### CI 口径（未签名 HAP 构建，`.github/workflows/build-hap.yml`）
+
+- **触发**：push main / tag `v*` / PR / `workflow_dispatch`。tag 推送 → 完整构建并由
+  `softprops/action-gh-release@v2` 发 GitHub Release；main/PR/dispatch → 只留 Actions artifact（7 天）。
+- **产物**：`dsh-desktop-ark-<ver>-<sha8>-unsigned.hap` + `.sha256`；Release 正文首行注明
+  「未签名 HAP —— 装机前请自行签名」（签名材料零入库纪律，CI 不持有任何证书/口令）。
+- **签名面**：入库版 `build-profile.json5` 的 `signingConfigs` 必须为 `[]`（材料由 hvigorfile.ts
+  从 `signing.<SIGN_MODE>.local.json` 或环境变量仅内存注入）。曾误提交本地调试材料，CI 守门步
+  grep `"signingConfigs": []`，命中才继续。
+- **CI 克隆兄弟工程**：`../deepseek-harness`（tag `dsh-v0.3.0-rc.5`，CI 内先构建
+  `build:lib:host`/`build:lib:client`/`build:web` 再装配载荷）、`../dsh-market`（tag `v1.88.11`，
+  `npm ci && npm run build`）。
+- **工具链**：`ErBWs/setup-ohos@v2`（6.1.1.280）+ Node 24（PATH 末尾夺回优先）+ pnpm 11.28.5 +
+  JDK 17；`ohpm install` 装 `@fellow99/node-bridge` + `@fellow99/node-runtime@26.13.0`（中心仓）。
+- **踩坑备忘**：`permissions` 只能写在 workflow/job 级（step 级会导致整个工作流被 GitHub 拒解析，
+  run 无声失败）。CI 不跑 `build-hap.sh`（其 `cygpath` 为 Windows 口径），改为内联等价步骤；
+  `set-inspect.mjs 19229`（debug 调试口）与 `sync-payload`/`package-payload` 与脚本同口径。
 
 ---
 

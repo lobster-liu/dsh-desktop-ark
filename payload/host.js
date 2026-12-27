@@ -15,6 +15,35 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createRequire } = require('node:module');
 
+/** capture-entry 插件源码（捕获 tokenized 入口 URL；启动期物化为 profile 插件）。 */
+const CAPTURE_PLUGINSource = `'use strict'
+const fs = require('node:fs')
+exports.name = 'capture-entry'
+exports.apply = function apply(ctx) {
+  const outPath = process.env.DSH_CAPTURE_ENTRY
+  if (!outPath || !ctx?.on) return
+  try {
+    ctx.on('webserver/entry-url', (_url, entries) => {
+      for (const entry of entries) {
+        if (entry.open && entry.url && entry.url.includes('token=')) {
+          try { fs.writeFileSync(outPath, JSON.stringify({ url: entry.url })) } catch { /* 回落 */ }
+          return
+        }
+      }
+    })
+  } catch { /* 注册失败：回落 origin */ }
+}
+`
+
+/** capture-entry patch YAML（insert 插件行）。 */
+const CAPTURE_PATCH_Yaml = [
+  '- insert:',
+  '    - id: capture-entry',
+  "      name: '@dsh-ohos/capture-entry-shim'",
+  '      config: {}',
+  '',
+].join('\n')
+
 /**
  * @param {{
  *   runRoot: string,
@@ -459,6 +488,26 @@ async function start(ctx) {
     return;
   }
 
+    // dsh v0.3.0-rc.1 起 Web 连接强制鉴权。authentication-token 插件（已在 web-app
+    // bundle）贡献带一次性 token 的入口 URL。capture-entry 插件（host-only：
+    // 经 ctx.on 捕获该 URL，写入 captured-entry.json。
+    const capturePluginDir = path.join(projectDir, 'node_modules', '@dsh-ohos', 'capture-entry-shim');
+    const capturePatchFile = path.join(projectDir, 'capture-entry.patch.yml');
+    try {
+      fs.mkdirSync(capturePluginDir, { recursive: true });
+      fs.writeFileSync(path.join(capturePluginDir, 'index.js'), require('node:fs').readFileSync(require('node:path').join(__dirname, 'capture-entry.js'), 'utf8'));
+      fs.writeFileSync(path.join(capturePluginDir, 'package.json'), JSON.stringify({
+        name: '@dsh-ohos/capture-entry-shim',
+        version: '1.0.0',
+        main: 'index.js',
+        exports: { '.': { default: './index.js' } },
+      }));
+      fs.writeFileSync(capturePatchFile, CAPTURE_PATCH_Yaml);
+      process.env.DSH_CAPTURE_ENTRY = path.join(projectDir, 'captured-entry.json');
+    } catch (error) {
+      log(`host: capture-entry 物化失败（回落 origin）: ${error.message ?? error}`);
+    }
+
   try {
     const profile = appBoot.loadProfileDirectory('dsh', projectDir, dshManifest);
     appBoot.reportSkippedBundles('dsh', profile);
@@ -468,13 +517,46 @@ async function start(ctx) {
       environment: appBoot.loadLayeredEnv('dsh'),
       profile: 'ohos',
       resolvedProfile: { profile, installAnchor: dshManifest },
-      patchFiles: userPatch !== '' && fs.existsSync(userPatch) ? [userPatch] : [],
+      patchFiles: (userPatch !== '' && fs.existsSync(userPatch) ? [userPatch] : [])
+        .concat(fs.existsSync(capturePatchFile) ? [capturePatchFile] : []),
       args: ['--no-open', '--host', '127.0.0.1', '--port', '0']
     });
 
     const { ctx: hostCtx } = await application;
     const loader = hostCtx.get('loader');
     if (loader !== undefined) await loader.await();
+
+    // dsh v0.3.0-rc.1 起 Web 连接强制鉴权：authentication-token 插件在 web-app
+    // bundle 内贡献带一次性 token 的入口 URL（webserver/entry-url 事件）。订阅时机：
+    // 事件在 loader settled 后 emit（announceReady），可能与 await application 完成先后不定，
+    // 故同时用「事件订阅 + 文件轮询」双保险拿 tokenized URL。本地口径继续强制校验 token，
+    // 缺 token 时直接失败，绝不回退到无凭据 origin。
+    let tokenizedUrl = null;
+    const captured = path.join(projectDir, 'captured-entry.json');
+    const readCaptured = () => {
+      try {
+        if (!fs.existsSync(captured)) return;
+        const parsed = JSON.parse(fs.readFileSync(captured, 'utf8'));
+        if (typeof parsed?.url === 'string' && parsed.url.includes('token=')) tokenizedUrl = parsed.url;
+      } catch { /* 回落/重试 */ }
+    };
+    readCaptured();
+    try {
+      // 事件是 service-scoped（web-app 用 ctx.emit(ctx.webServer, ...) 发出），
+      // 订阅必须挂在 webServer 服务的 ctx 上（ctx.inject），app 级 ctx.on 收不到。
+      hostCtx.inject(['webServer'], (webCtx) => {
+        webCtx.on('webserver/entry-url', (_url, entries) => {
+          for (const entry of entries) {
+            if (entry.open && entry.url && entry.url.includes('token=')) {
+              try { fs.writeFileSync(captured, JSON.stringify({ url: entry.url })) } catch { /* 忽略 */ }
+              tokenizedUrl = entry.url;
+            }
+          }
+        })
+      })
+    } catch (e) {
+      log(`host: webserver/entry-url 订阅失败（回落同步事件）: ${e && e.message ? e.message : String(e)}`)
+    }
     // 上游只提供 loopback 端口（dsh-web-app 的 localWebUrl 口径就是 http://127.0.0.1:<port>）；
     // 不要臆造 `webServer.protocol` 之类的字段（不存在 → `Invalid URL`）。
     const port = hostCtx.webServer.port;
@@ -485,16 +567,36 @@ async function start(ctx) {
       return;
     }
     const origin = `http://127.0.0.1:${String(port)}`;
-    const entries = [];
-    hostCtx.emit(hostCtx.webServer, 'webserver/entry-url', origin, entries);
-    const entry = entries.find((candidate) => candidate.open) || entries[0];
-    if (entry === undefined) {
+    // 本地口径：同步触发一次 entry-url 事件，立刻拿到带 token 的入口 URL。
+    if (tokenizedUrl === null) {
+      try {
+        const entries = [];
+        hostCtx.emit(hostCtx.webServer, 'webserver/entry-url', origin, entries);
+        const entry = entries.find((candidate) => candidate.open) || entries[0];
+        if (entry !== undefined && typeof entry.url === 'string' && entry.url.includes('token=')) {
+          tokenizedUrl = entry.url;
+          try { fs.writeFileSync(captured, JSON.stringify({ url: entry.url })) } catch { /* 忽略 */ }
+        }
+      } catch (e) {
+        log(`host: webserver/entry-url 同步触发失败: ${e && e.message ? e.message : String(e)}`);
+      }
+    }
+    // 竞态兜底：emit（announceReady，loader settled 后）可能晚于 await application 返回，
+    // 轮询捕获文件最多 8s，确保拿到带 token 的 URL 再写 ready.json。
+    if (tokenizedUrl === null) {
+      const deadline = Date.now() + 8000;
+      while (tokenizedUrl === null && Date.now() < deadline) {
+        readCaptured();
+        if (tokenizedUrl === null) await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    const url = tokenizedUrl;
+    if (url === null || url === '') {
       const diagnostic = 'webserver/entry-url 未产生入口 URL';
       log(`host: ${diagnostic}`);
       writeReady({ phase: 'failed', diagnostic, shims: shims.map((s) => s.marker), compat });
       return;
     }
-    const url = entry.url;
     const token = new URL(url).searchParams.get('token') || '';
     if (token === '') {
       const diagnostic = '入口 URL 未携带一次性 token';

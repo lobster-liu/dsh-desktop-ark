@@ -15,8 +15,8 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, lstatSync } from 
 import { join } from 'node:path'
 
 const ENV = {
-  DSH_CLIENT_VERSION: '0.3.0-rc.2',
-  DSH_CLIENT_COMMIT_HASH: '3c8592f541',
+  DSH_CLIENT_VERSION: '0.3.0-rc.5',
+  DSH_CLIENT_COMMIT_HASH: '42235f1',
   DSH_CLIENT_GIT_DIRTY: 'false',
   DSH_CLIENT_BUILD_PROFILE: 'production',
   DSH_CLIENT_TITLE: 'DSH Desktop',
